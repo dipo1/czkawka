@@ -346,6 +346,7 @@ czkawka_cli video -d <dirs> [options]
 | `--min-matching-windows` | (default) | Min fraction of matching windows to call videos similar |
 | `--subclip-min-match` | (default) | Fraction for subclip detection (a clip inside a longer video) |
 | `--check-audio-content` | false | Also compare audio fingerprints (very slow, opt-in) |
+| `--check-video-headers` | false | Also scan files without extension or with an unknown one, if their header says they are videos (slower) |
 | `--generate-thumbnails` | false | Pre-populate thumbnail cache for GUI |
 | `-J` / `--ignore-same-size` | false | Ignore groups with same file size |
 | `-Z` / `--ignore-same-resolution` | false | Ignore groups with same video resolution |
@@ -356,6 +357,8 @@ Example:
 ```shell
 czkawka_cli video -d /home/rafal -f results.txt
 ```
+
+Unlike in the other tools, `-x` accepts here also extensions unknown to the tool: `-x VIDEO,dat` adds `dat` to the default ones and `-x dat` replaces them. Extensions of images, music and texts are ignored. With `-x`, `--check-video-headers` adds only files without extension; extensions excluded with `-P` are always skipped.
 
 ---
 

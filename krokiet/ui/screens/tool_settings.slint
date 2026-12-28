@@ -250,6 +250,16 @@ export component ToolSettings inherits ScrollView {
                 checked <=> Settings.similar_videos_audio_check_content;
             }
 
+            CheckBoxWrapper {
+                text: Translations.subsettings_videos_check_video_headers_text;
+                checked <=> Settings.similar_videos_check_video_headers;
+            }
+
+            HintText {
+                width: root.hint_width;
+                hint_text: Translations.subsettings_videos_check_video_headers_hint_text;
+            }
+
             if !Settings.similar_videos_audio_check_content: VerticalLayout {
                 spacing: 5px;
 

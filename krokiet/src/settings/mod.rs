@@ -669,6 +669,7 @@ pub(crate) fn set_settings_to_gui(app: &MainWindow, custom_settings: &SettingsCu
             .clamp(subclip_slider_min, *ALLOWED_MATCH_FRACTION.end() as f32),
     );
 
+    settings.set_similar_videos_check_video_headers(custom_settings.similar_videos_check_video_headers);
     settings.set_similar_videos_audio_check_content(custom_settings.similar_videos_audio_check_content);
     settings.set_similar_videos_audio_preset_index(custom_settings.similar_videos_audio_preset_index);
     settings.set_similar_videos_audio_similarity_percent(
@@ -884,6 +885,7 @@ pub(crate) fn collect_settings(app: &MainWindow) -> SettingsCustom {
     let similar_videos_subclip_min_match = settings.get_similar_videos_subclip_min_match();
     let similar_videos_skip_forward_amount = settings.get_similar_videos_skip_forward_amount() as u32;
     let similar_videos_vid_hash_duration = settings.get_similar_videos_vid_hash_duration() as u32;
+    let similar_videos_check_video_headers = settings.get_similar_videos_check_video_headers();
     let similar_videos_audio_check_content = settings.get_similar_videos_audio_check_content();
     let similar_videos_audio_preset_index = settings.get_similar_videos_audio_preset_index();
     let similar_videos_audio_similarity_percent = settings.get_similar_videos_audio_similarity_percent();
@@ -1017,6 +1019,7 @@ pub(crate) fn collect_settings(app: &MainWindow) -> SettingsCustom {
         similar_videos_sub_ignore_same_size,
         similar_videos_sub_ignore_same_resolution,
         similar_videos_sub_similarity,
+        similar_videos_check_video_headers,
         similar_videos_audio_check_content,
         similar_videos_audio_preset_index,
         similar_videos_audio_similarity_percent,

@@ -231,6 +231,10 @@ Finds visually or acoustically similar videos. Visual mode samples frames (engin
 
 Toggle at the top: **Compare by audio fingerprint** - switches between visual and audio comparison mode.
 
+**Detect videos by content** (both modes, off by default) - also scans files without extension or with an unknown one, if their header says they are videos. Slower, because the beginning of every such file is read. Excluded extensions are still skipped, and when allowed extensions are set, only files without extension are added.
+
+**Allowed extensions** accept here also extensions unknown to the tool: `video,dat` adds `dat` to the default ones and `dat` alone replaces them. Extensions of images, music and texts are ignored.
+
 **Visual mode** (default):
 - Quick preset: Custom / Near-identical / Similar / Movies (long skip). Non-custom presets set the sliders below automatically.
 - When Custom (sliders are shown only then): Max difference (0-20, default 15), Skip duration [s] (0-300, default 15, capped at 15% of the video length), Video hash duration - length of every sampled window (2-60 s, default 10), Window count (1-20, default 5), Duration tolerance [%] (0-100, default 20), Min matching windows (20-100%, default 60%), Subclip min match (20-100%, default 50%)

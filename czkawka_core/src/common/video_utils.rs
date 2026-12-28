@@ -30,6 +30,14 @@ pub struct VideoMetadata {
     pub duration: Option<f64>,
 }
 
+/// Reads only the beginning of the file, unreadable files are not treated as videos
+pub(crate) fn has_video_header(path: &Path) -> bool {
+    infer::get_from_path(path)
+        .ok()
+        .flatten()
+        .is_some_and(|kind| kind.matcher_type() == infer::MatcherType::Video)
+}
+
 impl VideoMetadata {
     pub fn from_path(path: &Path) -> Result<Self, String> {
         let info = ffprobe(path).map_err(|e| flc!("core_failed_to_read_video_properties", reason = e.to_string()))?;

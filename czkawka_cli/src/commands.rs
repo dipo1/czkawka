@@ -703,6 +703,12 @@ pub struct SimilarVideosArgs {
         long_help = "Videos with audio duration shorter than this value are excluded from audio comparison."
     )]
     pub audio_min_duration_seconds: u32,
+    #[clap(
+        long,
+        help = "Find videos without extension or with an unknown one by their header",
+        long_help = "Reads the header of files without extension or with an extension unknown to this tool and scans those that are videos. Slower, because every such file must be opened. When --allowed-extensions is used, only files without extension are checked additionally."
+    )]
+    pub check_video_headers: bool,
 }
 
 #[derive(Debug, clap::Args)]

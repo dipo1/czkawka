@@ -205,6 +205,8 @@ pub struct SettingsCustom {
     #[serde(default = "default_similar_videos_subclip_min_match")]
     pub similar_videos_subclip_min_match: f32,
     #[serde(default)]
+    pub similar_videos_check_video_headers: bool,
+    #[serde(default)]
     pub similar_videos_audio_check_content: bool,
     #[serde(default)]
     pub similar_videos_audio_preset_index: i32,

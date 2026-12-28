@@ -176,6 +176,10 @@ fn translate_items(app: &MainWindow) {
     translation.set_subsettings_videos_ignore_same_size_text(flk!("subsettings_videos_ignore_same_size").into());
     translation
         .set_subsettings_videos_ignore_same_resolution_text(flk!("subsettings_videos_ignore_same_resolution").into());
+    translation.set_subsettings_videos_check_video_headers_text(flk!("subsettings_videos_check_video_headers").into());
+    translation.set_subsettings_videos_check_video_headers_hint_text(
+        flk!("subsettings_videos_check_video_headers_hint").into(),
+    );
     translation.set_subsettings_videos_audio_check_content_text(flk!("subsettings_videos_audio_check_content").into());
     translation.set_subsettings_videos_audio_preset_text(flk!("subsettings_videos_audio_preset").into());
     translation.set_subsettings_videos_audio_preset_custom(flk!("subsettings_videos_audio_preset_custom").into());

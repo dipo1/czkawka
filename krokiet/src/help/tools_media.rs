@@ -87,6 +87,9 @@ fn similar_videos_options() -> HelpTab {
             bullet(flk!("help_similar_videos_options_b10")),
             heading(flk!("help_similar_videos_options_h11")),
             bullet(flk!("help_similar_videos_options_b12")),
+            heading(flk!("help_similar_videos_options_h13")),
+            bullet(flk!("help_similar_videos_options_b14")),
+            bullet(flk!("help_similar_videos_options_b15")),
         ],
     )
 }

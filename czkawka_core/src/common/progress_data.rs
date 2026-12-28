@@ -52,6 +52,7 @@ pub enum SimilarVideosMode {
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum SimilarVideosStage {
+    CheckingHeaders,
     HidingHardLinks,
     CalculatingHashes,
     CreatingThumbnails,
@@ -227,18 +228,20 @@ impl ToolStage {
             },
 
             Self::SimilarVideos(SimilarVideosMode::VisualHash, s) => match s {
-                SimilarVideosStage::HidingHardLinks => 1,
-                SimilarVideosStage::CalculatingHashes => 2,
-                SimilarVideosStage::CreatingThumbnails => 3,
+                SimilarVideosStage::CheckingHeaders => 1,
+                SimilarVideosStage::HidingHardLinks => 2,
+                SimilarVideosStage::CalculatingHashes => 3,
+                SimilarVideosStage::CreatingThumbnails => 4,
                 _ => 0,
             },
             Self::SimilarVideos(SimilarVideosMode::AudioContent, s) => match s {
-                SimilarVideosStage::HidingHardLinks => 1,
-                SimilarVideosStage::LoadingAudioCache(_) => 2,
-                SimilarVideosStage::CalculatingAudioFingerprints => 3,
-                SimilarVideosStage::SavingAudioCache => 4,
-                SimilarVideosStage::ComparingAudioFingerprints => 5,
-                SimilarVideosStage::CreatingAudioThumbnails => 6,
+                SimilarVideosStage::CheckingHeaders => 1,
+                SimilarVideosStage::HidingHardLinks => 2,
+                SimilarVideosStage::LoadingAudioCache(_) => 3,
+                SimilarVideosStage::CalculatingAudioFingerprints => 4,
+                SimilarVideosStage::SavingAudioCache => 5,
+                SimilarVideosStage::ComparingAudioFingerprints => 6,
+                SimilarVideosStage::CreatingAudioThumbnails => 7,
                 _ => 0,
             },
 
@@ -271,10 +274,11 @@ impl ToolStage {
             | Self::SymlinkingFiles
             | Self::OptimizingVideos
             | Self::CleaningExif => 0,
-            Self::Duplicate(_) | Self::SameMusic(SameMusicMode::AudioContent, _) => 7,
-            Self::SameMusic(SameMusicMode::AudioTags, _) => 4,
-            Self::SimilarImages(_) | Self::ExifRemover(_) | Self::SimilarVideos(SimilarVideosMode::VisualHash, _) => 3,
-            Self::SimilarVideos(SimilarVideosMode::AudioContent, _) => 6,
+            Self::Duplicate(_)
+            | Self::SameMusic(SameMusicMode::AudioContent, _)
+            | Self::SimilarVideos(SimilarVideosMode::AudioContent, _) => 7,
+            Self::SameMusic(SameMusicMode::AudioTags, _) | Self::SimilarVideos(SimilarVideosMode::VisualHash, _) => 4,
+            Self::SimilarImages(_) | Self::ExifRemover(_) => 3,
             Self::VideoOptimizer(_) => 2,
             Self::BrokenFilesChecking
             | Self::BadExtensionsChecking
@@ -511,7 +515,9 @@ impl ProgressData {
                 items_stats = items_stats,
                 size_stats = size_stats
             ),
-            ToolStage::BadExtensionsChecking => flc!("stage_checked_files_bad_extensions", items_stats = items_stats),
+            ToolStage::BadExtensionsChecking | ToolStage::SimilarVideos(_, SimilarVideosStage::CheckingHeaders) => {
+                flc!("stage_checked_files_bad_extensions", items_stats = items_stats)
+            }
             ToolStage::BadNamesChecking => flc!("stage_checked_files_bad_names", items_stats = items_stats),
             ToolStage::EmptyFilesCheckingContent => flc!(
                 "stage_checking_empty_files_content",

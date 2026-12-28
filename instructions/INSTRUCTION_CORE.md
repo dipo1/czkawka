@@ -349,6 +349,7 @@ let params = SimilarVideosParameters::new(
     DEFAULT_AUDIO_MAXIMUM_DIFFERENCE,      // max audio segment difference
     DEFAULT_AUDIO_LENGTH_RATIO,            // min ratio shorter/longer audio
     DEFAULT_AUDIO_MIN_DURATION_SECONDS,    // min audio duration for comparison
+    false,                                 // check_video_headers (find videos without a known extension)
 );
 let mut tool = SimilarVideos::new(params);
 tool.search(&stop_flag, progress_sender);

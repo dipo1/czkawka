@@ -24,12 +24,13 @@ use crate::{
             save_and_connect_cache_generalized_by_path,
         },
         config_cache_path::get_config_cache_path,
+        consts::VIDEO_FILES_EXTENSIONS,
         dir_traversal::{DirTraversalBuilder, DirTraversalResult, inode, take_1_per_inode},
-        model::{ToolType, WorkContinueStatus},
+        model::{FileEntry, ToolType, WorkContinueStatus},
         progress_data::{CacheLoadPhase, ProgressData, SimilarVideosMode, SimilarVideosStage, ToolStage},
         progress_stop_handler::{check_if_stop_received, prepare_thread_handler_common},
         tool_data::{CommonData, CommonToolData},
-        video_utils::{VIDEO_THUMBNAILS_SUBFOLDER, VideoMetadata, generate_thumbnail},
+        video_utils::{VIDEO_THUMBNAILS_SUBFOLDER, VideoMetadata, generate_thumbnail, has_video_header},
     },
     flc,
     helpers::long_operation_watcher::run_with_long_operation_warnings,
@@ -74,6 +75,70 @@ impl SimilarVideos {
         }
     }
 
+    pub(crate) fn prepare_video_items(&mut self) -> Result<(), ()> {
+        self.common_data.extensions.accept_custom_extensions();
+        if self.params.check_video_headers {
+            self.common_data.extensions.accept_files_recognized_by_content();
+        }
+        self.prepare_items(Some(VIDEO_FILES_EXTENSIONS))
+    }
+
+    const fn mode(&self) -> SimilarVideosMode {
+        if self.params.check_audio_content {
+            SimilarVideosMode::AudioContent
+        } else {
+            SimilarVideosMode::VisualHash
+        }
+    }
+
+    fn is_listed_or_has_video_header(&self, file_entry: &FileEntry) -> bool {
+        file_entry
+            .path
+            .file_name()
+            .is_some_and(|name| self.common_data.extensions.is_listed(name))
+            || has_video_header(&file_entry.path)
+    }
+
+    // Must run before hiding hard links, because only one of the linked names may have a video extension
+    #[fun_time(message = "remove_files_without_video_header", level = "debug")]
+    fn remove_files_without_video_header(
+        &self,
+        grouped_file_entries: BTreeMap<Option<u64>, Vec<FileEntry>>,
+        stop_flag: &Arc<AtomicBool>,
+        progress_sender: Option<&Sender<ProgressData>>,
+    ) -> BTreeMap<Option<u64>, Vec<FileEntry>> {
+        let progress_handler = prepare_thread_handler_common(
+            progress_sender,
+            ToolStage::SimilarVideos(self.mode(), SimilarVideosStage::CheckingHeaders),
+            grouped_file_entries.values().map(Vec::len).sum(),
+            0,
+        );
+
+        let videos = grouped_file_entries
+            .into_par_iter()
+            .map(|(inode, file_entries)| {
+                // On Windows all files are in one group, so files inside groups must be checked in parallel too
+                let videos: Vec<_> = file_entries
+                    .into_par_iter()
+                    .map(|file_entry| {
+                        if check_if_stop_received(stop_flag) {
+                            return None;
+                        }
+                        progress_handler.increase_items(1);
+                        Some(self.is_listed_or_has_video_header(&file_entry).then_some(file_entry))
+                    })
+                    .while_some()
+                    .flatten()
+                    .collect();
+                (inode, videos)
+            })
+            .filter(|(_, videos)| !videos.is_empty())
+            .collect();
+
+        progress_handler.join_thread();
+        videos
+    }
+
     #[fun_time(message = "check_for_similar_videos", level = "debug")]
     pub(crate) fn check_for_similar_videos(
         &mut self,
@@ -95,14 +160,18 @@ impl SimilarVideos {
             } => {
                 self.common_data.text_messages.warnings.extend(warnings);
 
-                let mode = if self.params.check_audio_content {
-                    SimilarVideosMode::AudioContent
+                let grouped_file_entries = if self.params.check_video_headers {
+                    self.remove_files_without_video_header(grouped_file_entries, stop_flag, progress_sender)
                 } else {
-                    SimilarVideosMode::VisualHash
+                    grouped_file_entries
                 };
+                if check_if_stop_received(stop_flag) {
+                    return WorkContinueStatus::Stop;
+                }
+
                 let progress_handler = prepare_thread_handler_common(
                     progress_sender,
-                    ToolStage::SimilarVideos(mode, SimilarVideosStage::HidingHardLinks),
+                    ToolStage::SimilarVideos(self.mode(), SimilarVideosStage::HidingHardLinks),
                     grouped_file_entries.len(),
                     0,
                 );
@@ -202,14 +271,9 @@ impl SimilarVideos {
 
         let (loaded_hash_map, records_already_cached, non_cached_files_to_check) = self.load_cache_at_start();
 
-        let mode = if self.params.check_audio_content {
-            SimilarVideosMode::AudioContent
-        } else {
-            SimilarVideosMode::VisualHash
-        };
         let progress_handler = prepare_thread_handler_common(
             progress_sender,
-            ToolStage::SimilarVideos(mode, SimilarVideosStage::CalculatingHashes),
+            ToolStage::SimilarVideos(self.mode(), SimilarVideosStage::CalculatingHashes),
             non_cached_files_to_check.len(),
             0, // non_cached_files_to_check.values().map(|e| e.size).sum(), // Looks, that at least for now, there is no big difference between checking big and small files, so at least for now, only tracking number of files is enough
         );
@@ -294,15 +358,10 @@ impl SimilarVideos {
         progress_sender: Option<&Sender<ProgressData>>,
         stop_flag: &Arc<AtomicBool>,
     ) -> WorkContinueStatus {
-        let mode = if self.params.check_audio_content {
-            SimilarVideosMode::AudioContent
-        } else {
-            SimilarVideosMode::VisualHash
-        };
         let stage = if self.params.check_audio_content {
-            ToolStage::SimilarVideos(mode, SimilarVideosStage::CreatingAudioThumbnails)
+            ToolStage::SimilarVideos(self.mode(), SimilarVideosStage::CreatingAudioThumbnails)
         } else {
-            ToolStage::SimilarVideos(mode, SimilarVideosStage::CreatingThumbnails)
+            ToolStage::SimilarVideos(self.mode(), SimilarVideosStage::CreatingThumbnails)
         };
         let progress_handler = prepare_thread_handler_common(
             progress_sender,
@@ -466,14 +525,12 @@ impl SimilarVideos {
             return WorkContinueStatus::Continue;
         }
 
-        let mode = if self.params.check_audio_content {
-            SimilarVideosMode::AudioContent
-        } else {
-            SimilarVideosMode::VisualHash
-        };
         let progress_handler = prepare_thread_handler_common(
             progress_sender,
-            ToolStage::SimilarVideos(mode, SimilarVideosStage::LoadingAudioCache(CacheLoadPhase::Loading)),
+            ToolStage::SimilarVideos(
+                self.mode(),
+                SimilarVideosStage::LoadingAudioCache(CacheLoadPhase::Loading),
+            ),
             0,
             0,
         );
@@ -492,7 +549,7 @@ impl SimilarVideos {
 
         let progress_handler = prepare_thread_handler_common(
             progress_sender,
-            ToolStage::SimilarVideos(mode, SimilarVideosStage::CalculatingAudioFingerprints),
+            ToolStage::SimilarVideos(self.mode(), SimilarVideosStage::CalculatingAudioFingerprints),
             non_cached_files_to_check.len(),
             non_cached_files_to_check.values().map(|e| e.size).sum::<u64>(),
         );
@@ -539,7 +596,7 @@ impl SimilarVideos {
 
         let progress_handler = prepare_thread_handler_common(
             progress_sender,
-            ToolStage::SimilarVideos(mode, SimilarVideosStage::SavingAudioCache),
+            ToolStage::SimilarVideos(self.mode(), SimilarVideosStage::SavingAudioCache),
             0,
             0,
         );
@@ -581,14 +638,9 @@ impl SimilarVideos {
             .filter(|e| e.audio_duration_seconds >= audio_min_duration_seconds)
             .collect();
 
-        let mode = if self.params.check_audio_content {
-            SimilarVideosMode::AudioContent
-        } else {
-            SimilarVideosMode::VisualHash
-        };
         let progress_handler = prepare_thread_handler_common(
             progress_sender,
-            ToolStage::SimilarVideos(mode, SimilarVideosStage::ComparingAudioFingerprints),
+            ToolStage::SimilarVideos(self.mode(), SimilarVideosStage::ComparingAudioFingerprints),
             entries.len(),
             0,
         );

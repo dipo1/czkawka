@@ -11,11 +11,23 @@ use crate::{
     helpers::messages::Messages,
 };
 
+/// Which files outside of the allowed list are still collected, because the tool recognizes them by their content
+#[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
+enum UnlistedFiles {
+    #[default]
+    Skip,
+    OnlyWithoutExtension,
+    All,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Extensions {
     allowed_extensions_hashset: IndexSet<String>,
     excluded_extensions_hashset: IndexSet<String>,
     allowed_extensions_all_invalid: bool,
+    custom_extensions_accepted: bool,
+    content_recognized: bool,
+    unlisted_files: UnlistedFiles,
 }
 
 impl Extensions {
@@ -86,6 +98,32 @@ impl Extensions {
         messages
     }
 
+    /// Lets the user add extensions unknown to the tool, e.g. "dat" in similar videos
+    pub(crate) fn accept_custom_extensions(&mut self) {
+        self.custom_extensions_accepted = true;
+    }
+
+    /// Collects also files outside of the allowed list, the tool must check their content (see `is_listed`)
+    pub(crate) fn accept_files_recognized_by_content(&mut self) {
+        self.content_recognized = true;
+    }
+
+    fn contains_extension(extensions: &IndexSet<String>, extension: &str) -> bool {
+        if extension.chars().all(|c| c.is_ascii_lowercase()) {
+            extensions.contains(extension)
+        } else {
+            extensions.contains(&extension.to_lowercase())
+        }
+    }
+
+    /// False means that the file was collected only to have its content checked
+    pub(crate) fn is_listed(&self, file_name: &OsStr) -> bool {
+        file_name
+            .to_str()
+            .and_then(|name| name.rsplit_once('.'))
+            .is_some_and(|(_, extension)| Self::contains_extension(&self.allowed_extensions_hashset, extension))
+    }
+
     #[expect(clippy::string_slice)] // Valid, because we address go to dot, which is known ascii character
     pub(crate) fn check_if_entry_have_valid_extension(&self, file_name: &OsStr) -> bool {
         if self.allowed_extensions_hashset.is_empty() && self.excluded_extensions_hashset.is_empty() {
@@ -98,28 +136,45 @@ impl Extensions {
         };
         let Some(extension_idx) = file_name_str.rfind('.') else {
             // A file without extension cannot match an allow list, but it is not excluded either
-            return self.allowed_extensions_hashset.is_empty();
+            return self.allowed_extensions_hashset.is_empty() || self.unlisted_files != UnlistedFiles::Skip;
         };
         let extension = &file_name_str[extension_idx + 1..];
 
-        if !self.allowed_extensions_hashset.is_empty() {
-            if extension.chars().all(|c| c.is_ascii_lowercase()) {
-                self.allowed_extensions_hashset.contains(extension)
-            } else {
-                self.allowed_extensions_hashset.contains(&extension.to_lowercase())
-            }
-        } else if extension.chars().all(|c| c.is_ascii_lowercase()) {
-            !self.excluded_extensions_hashset.contains(extension)
-        } else {
-            !self.excluded_extensions_hashset.contains(&extension.to_lowercase())
+        if !self.allowed_extensions_hashset.is_empty()
+            && Self::contains_extension(&self.allowed_extensions_hashset, extension)
+        {
+            return true;
         }
+
+        let unlisted_accepted = self.allowed_extensions_hashset.is_empty()
+            || match self.unlisted_files {
+                UnlistedFiles::Skip => false,
+                UnlistedFiles::OnlyWithoutExtension => extension.is_empty(),
+                UnlistedFiles::All => true,
+            };
+        unlisted_accepted && !Self::contains_extension(&self.excluded_extensions_hashset, extension)
     }
 
     // E.g. when using similar videos, user can provide extensions like "mp4,flv", but if user provide "mp4,jpg" then
     // it will be only "mp4" because "jpg" is not valid extension for videos
+    // Tools that accept custom extensions also keep those that do not belong to any other known type of files
     fn intersection_allowed_extensions(&mut self, file_extensions: &[&str]) {
-        self.allowed_extensions_hashset
-            .retain(|ext| file_extensions.contains(&ext.as_str()));
+        let custom_extensions_accepted = self.custom_extensions_accepted;
+        self.allowed_extensions_hashset.retain(|ext| {
+            let ext = ext.as_str();
+            file_extensions.contains(&ext) || (custom_extensions_accepted && !Self::belongs_to_known_type(ext))
+        });
+    }
+
+    fn belongs_to_known_type(extension: &str) -> bool {
+        [
+            IMAGE_EXTENSIONS,
+            VIDEO_FILES_EXTENSIONS,
+            AUDIO_FILES_TAGS_EXTENSIONS,
+            TEXT_FILES_EXTENSIONS,
+        ]
+        .iter()
+        .any(|extensions| extensions.contains(&extension))
     }
 
     // Tool extensions may be set by the tool itself, e.g. similar images may only use image extensions
@@ -149,15 +204,17 @@ impl Extensions {
             }
         }
 
-        let both_extensions = self
-            .allowed_extensions_hashset
-            .intersection(&self.excluded_extensions_hashset)
-            .cloned()
-            .collect::<Vec<_>>();
+        // The excluded list must stay complete, files recognized by content are still checked against it
+        let excluded_extensions = &self.excluded_extensions_hashset;
         self.allowed_extensions_hashset
-            .retain(|ext| !both_extensions.contains(ext));
-        self.excluded_extensions_hashset
-            .retain(|ext| !both_extensions.contains(ext));
+            .retain(|ext| !excluded_extensions.contains(ext));
+
+        // The user list limits the scan, but it cannot name files without extension
+        self.unlisted_files = match (self.content_recognized, user_set_any_allowed_extensions) {
+            (false, _) => UnlistedFiles::Skip,
+            (true, true) => UnlistedFiles::OnlyWithoutExtension,
+            (true, false) => UnlistedFiles::All,
+        };
 
         if self.allowed_extensions_hashset.is_empty() {
             if let Some(tool_extensions) = tool_extensions {
@@ -316,6 +373,72 @@ mod tests {
         let mut ext = Extensions::new();
         ext.set_allowed_extensions(vec!["txt".to_string()]);
         assert!(!ext.check_if_entry_have_valid_extension(OsStr::new("README")));
+    }
+
+    fn video_extensions(allowed: &[&str], excluded: &[&str], content_recognized: bool) -> Extensions {
+        let mut ext = Extensions::new();
+        ext.set_allowed_extensions(allowed.iter().map(ToString::to_string).collect());
+        ext.set_excluded_extensions(excluded.iter().map(ToString::to_string).collect());
+        ext.accept_custom_extensions();
+        if content_recognized {
+            ext.accept_files_recognized_by_content();
+        }
+        ext
+    }
+
+    fn accepts(ext: &Extensions, file_name: &str) -> bool {
+        ext.check_if_entry_have_valid_extension(OsStr::new(file_name))
+    }
+
+    #[test]
+    fn test_custom_extensions_replace_or_extend_tool_extensions() {
+        let mut ext = video_extensions(&["dat"], &[], false);
+        ext.set_and_validate_extensions(Some(VIDEO_FILES_EXTENSIONS)).unwrap();
+        assert!(accepts(&ext, "a.dat") && accepts(&ext, "a.DAT"));
+        assert!(!accepts(&ext, "a.mp4") && !accepts(&ext, "a.bin") && !accepts(&ext, "a"));
+
+        let mut ext = video_extensions(&["VIDEO", "dat"], &[], false);
+        ext.set_and_validate_extensions(Some(VIDEO_FILES_EXTENSIONS)).unwrap();
+        assert!(accepts(&ext, "a.dat") && accepts(&ext, "a.mp4"));
+    }
+
+    #[test]
+    fn test_custom_extensions_skip_other_known_types() {
+        let mut ext = video_extensions(&["mp4", "jpg", "mp3", "txt"], &[], false);
+        ext.set_and_validate_extensions(Some(VIDEO_FILES_EXTENSIONS)).unwrap();
+        assert!(accepts(&ext, "a.mp4"));
+        assert!(!accepts(&ext, "a.jpg") && !accepts(&ext, "a.mp3") && !accepts(&ext, "a.txt"));
+
+        let mut ext = video_extensions(&["jpg"], &[], false);
+        ext.set_and_validate_extensions(Some(VIDEO_FILES_EXTENSIONS))
+            .unwrap_err();
+    }
+
+    #[test]
+    fn test_custom_extensions_are_rejected_by_other_tools() {
+        let mut ext = Extensions::new();
+        ext.set_allowed_extensions(vec!["jpg".to_string(), "dat".to_string()]);
+        ext.set_and_validate_extensions(Some(IMAGE_EXTENSIONS)).unwrap();
+        assert!(accepts(&ext, "a.jpg"));
+        assert!(!accepts(&ext, "a.dat"));
+    }
+
+    #[test]
+    fn test_files_recognized_by_content() {
+        let mut ext = video_extensions(&[], &["mkv", "iso"], true);
+        ext.set_and_validate_extensions(Some(VIDEO_FILES_EXTENSIONS)).unwrap();
+        for name in ["a", "a.", "a.bin", "a.mp4"] {
+            assert!(accepts(&ext, name), "{name}");
+        }
+        assert!(!accepts(&ext, "a.mkv") && !accepts(&ext, "a.ISO"));
+        assert!(ext.is_listed(OsStr::new("a.MP4")));
+        assert!(!ext.is_listed(OsStr::new("a.bin")) && !ext.is_listed(OsStr::new("a")));
+
+        // A list given by the user still limits files that have an extension
+        let mut ext = video_extensions(&["mp4"], &[], true);
+        ext.set_and_validate_extensions(Some(VIDEO_FILES_EXTENSIONS)).unwrap();
+        assert!(accepts(&ext, "a") && accepts(&ext, "a.") && accepts(&ext, "a.mp4"));
+        assert!(!accepts(&ext, "a.bin") && !accepts(&ext, "a.mkv"));
     }
 
     #[test]

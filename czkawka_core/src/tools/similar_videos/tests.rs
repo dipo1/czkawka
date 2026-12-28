@@ -1,12 +1,16 @@
 use std::{
-    path::PathBuf,
+    collections::BTreeSet,
+    path::{Path, PathBuf},
     sync::{Arc, Once, atomic::AtomicBool},
 };
 
 use tempfile::TempDir;
 
 use crate::{
-    common::{config_cache_path::set_config_cache_path_test, tool_data::CommonData, traits::Search},
+    common::{
+        config_cache_path::set_config_cache_path_test, ffmpeg_utils::check_if_ffprobe_ffmpeg_exists,
+        tool_data::CommonData, traits::Search,
+    },
     tools::similar_videos::{
         DEFAULT_AUDIO_LENGTH_RATIO, DEFAULT_AUDIO_MAXIMUM_DIFFERENCE, DEFAULT_AUDIO_MIN_DURATION_SECONDS,
         DEFAULT_AUDIO_SIMILARITY_PERCENT, DEFAULT_CROP_DETECT, DEFAULT_DURATION_TOLERANCE_PCT,
@@ -50,6 +54,7 @@ fn make_params_visual() -> SimilarVideosParameters {
         DEFAULT_AUDIO_MAXIMUM_DIFFERENCE,
         DEFAULT_AUDIO_LENGTH_RATIO,
         DEFAULT_AUDIO_MIN_DURATION_SECONDS,
+        false,
     )
 }
 
@@ -74,6 +79,7 @@ fn make_params_audio() -> SimilarVideosParameters {
         DEFAULT_AUDIO_MAXIMUM_DIFFERENCE,
         DEFAULT_AUDIO_LENGTH_RATIO,
         DEFAULT_AUDIO_MIN_DURATION_SECONDS,
+        false,
     )
 }
 
@@ -81,6 +87,51 @@ fn get_audio_resources_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("test_resources")
         .join("audio")
+}
+
+fn copy_video(name: &str, target: &Path) {
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("test_resources")
+        .join("videos")
+        .join(name);
+    std::fs::copy(source, target).unwrap();
+}
+
+/// Two real videos without a video extension, one with it and files that are not videos
+fn create_unusual_names_dir() -> TempDir {
+    let temp_dir = TempDir::new().unwrap();
+    let path = temp_dir.path();
+    copy_video("clip.mp4", &path.join("extensionless"));
+    copy_video("clip.mkv", &path.join("custom.dat"));
+    copy_video("clip.mp4", &path.join("usual.mp4"));
+    std::fs::write(path.join("text"), "not a video").unwrap();
+    std::fs::write(path.join("text.dat2"), "not a video").unwrap();
+    std::fs::write(path.join("empty"), "").unwrap();
+    std::fs::copy(get_audio_resources_path().join("base.mp3"), path.join("music")).unwrap();
+    temp_dir
+}
+
+fn make_finder(mut params: SimilarVideosParameters, path: &Path, check_video_headers: bool) -> SimilarVideos {
+    params.check_video_headers = check_video_headers;
+    let mut finder = SimilarVideos::new(params);
+    finder.set_included_paths(vec![path.to_path_buf()]);
+    finder.set_recursive_search(true);
+    finder.set_use_cache(false);
+    finder
+}
+
+fn collect_names(mut finder: SimilarVideos) -> BTreeSet<String> {
+    finder.prepare_video_items().unwrap();
+    finder.check_for_similar_videos(&Arc::new(AtomicBool::new(false)), None);
+    finder
+        .videos_to_check
+        .values()
+        .map(|entry| entry.path.file_name().unwrap().to_string_lossy().to_string())
+        .collect()
+}
+
+fn names(expected: &[&str]) -> BTreeSet<String> {
+    expected.iter().map(ToString::to_string).collect()
 }
 
 // Tests are quite limited here, due to the needing of external ffmpeg libraries and video files.
@@ -248,7 +299,7 @@ fn test_similar_videos_hide_hard_links() {
 
 #[test]
 fn test_similar_videos_reference_mode_deletes_only_non_reference() {
-    use std::{fs, path::Path};
+    use std::fs;
 
     use crate::{
         common::{tool_data::DeleteMethod, traits::DeletingItems},
@@ -287,4 +338,82 @@ fn test_similar_videos_reference_mode_deletes_only_non_reference() {
 
     assert!(reference.exists(), "Reference video must be kept");
     assert!(!duplicate.exists(), "Non-reference duplicate must be deleted (#1643)");
+}
+
+#[test]
+fn test_unusual_names_are_skipped_by_default() {
+    let temp_dir = create_unusual_names_dir();
+    let finder = make_finder(make_params_visual(), temp_dir.path(), false);
+    assert_eq!(collect_names(finder), names(&["usual.mp4"]));
+}
+
+#[test]
+fn test_custom_allowed_extension_is_scanned() {
+    let temp_dir = create_unusual_names_dir();
+
+    let mut finder = make_finder(make_params_visual(), temp_dir.path(), false);
+    finder.set_allowed_extensions(vec!["dat".to_string()]);
+    assert_eq!(collect_names(finder), names(&["custom.dat"]));
+
+    let mut finder = make_finder(make_params_visual(), temp_dir.path(), false);
+    finder.set_allowed_extensions(vec!["VIDEO".to_string(), "dat".to_string()]);
+    assert_eq!(collect_names(finder), names(&["custom.dat", "usual.mp4"]));
+}
+
+#[test]
+fn test_header_check_finds_only_real_videos() {
+    let temp_dir = create_unusual_names_dir();
+    let finder = make_finder(make_params_visual(), temp_dir.path(), true);
+    assert_eq!(
+        collect_names(finder),
+        names(&["custom.dat", "extensionless", "usual.mp4"])
+    );
+}
+
+#[test]
+fn test_header_check_respects_extension_lists() {
+    let temp_dir = create_unusual_names_dir();
+
+    let mut finder = make_finder(make_params_visual(), temp_dir.path(), true);
+    finder.set_excluded_extensions(vec!["dat".to_string(), "mp4".to_string()]);
+    assert_eq!(collect_names(finder), names(&["extensionless"]));
+
+    let mut finder = make_finder(make_params_visual(), temp_dir.path(), true);
+    finder.set_allowed_extensions(vec!["mp4".to_string()]);
+    assert_eq!(collect_names(finder), names(&["extensionless", "usual.mp4"]));
+}
+
+#[test]
+fn test_header_check_stops_when_requested() {
+    let temp_dir = create_unusual_names_dir();
+    let mut finder = make_finder(make_params_audio(), temp_dir.path(), true);
+    finder.search(&Arc::new(AtomicBool::new(true)), None);
+    assert!(finder.get_stopped_search());
+    assert_eq!(finder.get_information().number_of_groups, 0);
+}
+
+fn assert_groups_unusual_names(params: SimilarVideosParameters) {
+    let temp_dir = create_unusual_names_dir();
+    let mut finder = make_finder(params, temp_dir.path(), true);
+    finder.search(&Arc::new(AtomicBool::new(false)), None);
+
+    assert_eq!(finder.get_text_messages().warnings, Vec::<String>::new());
+    assert_eq!(finder.get_similar_videos().len(), 1);
+    assert_eq!(finder.get_similar_videos()[0].len(), 3);
+}
+
+#[test]
+fn test_audio_mode_groups_videos_with_unusual_names() {
+    setup_cache_path();
+    assert_groups_unusual_names(make_params_audio());
+}
+
+// Skipped when ffmpeg or ffprobe is not installed
+#[test]
+fn test_visual_mode_groups_videos_with_unusual_names() {
+    if !check_if_ffprobe_ffmpeg_exists() {
+        return;
+    }
+    setup_cache_path();
+    assert_groups_unusual_names(make_params_visual());
 }

@@ -121,6 +121,7 @@ pub fn similar_videos(context: &Context<'_>) -> ScanOutput {
         number
             .number(TextField::AudioMinDuration)
             .unwrap_or(DEFAULT_AUDIO_MIN_DURATION_SECONDS),
+        false,
     );
     let mut tool = SimilarVideos::new(params);
     request.configure(&mut tool);

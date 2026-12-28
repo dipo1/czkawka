@@ -155,6 +155,10 @@ pub struct SimilarVideosParameters {
     pub maximum_difference: f64,
     pub audio_length_ratio: f64,
     pub audio_min_duration_seconds: u32,
+
+    /// Also scans files without a known video extension, if their header says that they are videos.
+    /// Slower, because the beginning of every such file must be read.
+    pub check_video_headers: bool,
 }
 
 impl SimilarVideosParameters {
@@ -178,6 +182,7 @@ impl SimilarVideosParameters {
         maximum_difference: f64,
         audio_length_ratio: f64,
         audio_min_duration_seconds: u32,
+        check_video_headers: bool,
     ) -> Self {
         assert!((0..=MAX_TOLERANCE).contains(&tolerance));
         assert!(ALLOWED_SKIP_FORWARD_AMOUNT.contains(&skip_forward_amount));
@@ -208,6 +213,7 @@ impl SimilarVideosParameters {
             maximum_difference,
             audio_length_ratio,
             audio_min_duration_seconds,
+            check_video_headers,
         }
     }
 }

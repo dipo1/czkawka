@@ -10,7 +10,6 @@ use humansize::{BINARY, format_size};
 
 use crate::{
     common::{
-        consts::VIDEO_FILES_EXTENSIONS,
         ffmpeg_utils::ensure_ffmpeg_programs_available,
         model::{CheckingMethod, WorkContinueStatus},
         progress_data::ProgressData,
@@ -33,7 +32,7 @@ impl Search for SimilarVideos {
         let () = (|| {
             if self.params.check_audio_content {
                 // Audio fingerprint mode - no need for ffmpeg
-                if self.prepare_items(Some(VIDEO_FILES_EXTENSIONS)).is_err() {
+                if self.prepare_video_items().is_err() {
                     return;
                 }
                 self.common_data.use_reference_folders = !self.common_data.directories.reference_directories.is_empty()
@@ -60,7 +59,7 @@ impl Search for SimilarVideos {
                     return;
                 }
 
-                if self.prepare_items(Some(VIDEO_FILES_EXTENSIONS)).is_err() {
+                if self.prepare_video_items().is_err() {
                     return;
                 }
                 self.common_data.use_reference_folders = !self.common_data.directories.reference_directories.is_empty()

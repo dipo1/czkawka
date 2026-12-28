@@ -494,6 +494,7 @@ fn similar_videos(
         audio_maximum_difference,
         audio_length_ratio,
         audio_min_duration_seconds,
+        check_video_headers,
     } = similar_videos;
 
     validate_file_sizes(minimal_file_size, maximal_file_size);
@@ -518,6 +519,7 @@ fn similar_videos(
         audio_maximum_difference,
         audio_length_ratio,
         audio_min_duration_seconds,
+        check_video_headers,
     );
     let mut tool = SimilarVideos::new(params);
 

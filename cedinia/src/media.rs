@@ -102,6 +102,7 @@ pub fn similar_videos(
         preset.maximum_difference,
         preset.length_ratio,
         preset.min_duration_seconds,
+        false,
     );
     let mut tool = SimilarVideos::new(params);
     request.configure(&mut tool);

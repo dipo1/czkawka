@@ -53,6 +53,7 @@ pub(crate) fn scan_similar_videos(a: Weak<MainWindow>, sd: ScanData) {
                 sd.custom_settings.similar_videos_audio_maximum_difference as f64,
                 sd.custom_settings.similar_videos_audio_length_ratio as f64,
                 sd.custom_settings.similar_videos_audio_min_duration_seconds,
+                sd.custom_settings.similar_videos_check_video_headers,
             );
             let mut tool = SimilarVideos::new(params);
             set_common_settings(&mut tool, &sd.custom_settings);

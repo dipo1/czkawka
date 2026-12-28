@@ -371,6 +371,12 @@ If instead the scan finds **nothing** (real duplicates are missed), the cause is
 
 The algorithm is fundamentally heuristic and works best for finding re-encoded copies of the same source material, not for finding videos that happen to have a few similar-looking scenes.
 
+### Q: Why are videos without extension or with an unusual one skipped?
+
+By default only files with known video extensions are scanned. There are two ways to include the others:
+- Add the extension to the allowed extensions, e.g. `video,dat` (CLI: `-x VIDEO,dat`). `dat` alone scans only `.dat` files.
+- Enable **Detect videos by content** (CLI: `--check-video-headers`), which reads the header of files without extension or with an unknown one. It recognizes common containers such as MP4, MKV, WebM, MOV, AVI, WMV, MPEG and FLV; for others, e.g. MPEG-TS, use the allowed extensions.
+
 ### Q: Similar Videos cache - is it reused across scans?
 
 Yes, the video hash cache is stored in `~/.cache/czkawka/` and is reused on subsequent scans. Each video is processed once; subsequent scans load the pre-computed hash from cache.
